@@ -1,0 +1,16 @@
+# dependências e builds
+node_modules/
+dist/
+coverage/
+*.tsbuildinfo
+/backend/bin/
+
+# ambiente
+.env
+.env.local
+
+# editores e SO
+.idea/
+.vscode/
+.DS_Store
+*.log

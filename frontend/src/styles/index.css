@@ -1,0 +1,84 @@
+@import "tailwindcss";
+
+/*
+ * Lastro visual system
+ * Paper ground, ink rules, one signal colour (safety orange).
+ * Depth comes from 1px rules and offset blocks, never from blur.
+ */
+@theme {
+  --color-paper: #f2f1ec;
+  --color-paper-2: #e7e5dd;
+  --color-paper-3: #dad7cc;
+  --color-ink: #141414;
+  --color-muted: #6e6c64;
+  --color-signal: #e8540b;
+  --color-signal-ink: #9e3604;
+
+  --font-sans: "Archivo Variable", "Archivo", "Arial Narrow", Arial, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+
+  --radius-none: 0;
+  --shadow-hard: 3px 3px 0 0 var(--color-ink);
+  --shadow-hard-signal: 3px 3px 0 0 var(--color-signal);
+
+  --ease-snap: cubic-bezier(0.2, 0, 0, 1);
+}
+
+@layer base {
+  html {
+    color-scheme: light;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+
+  body {
+    @apply bg-paper text-ink font-sans;
+    font-size: 15px;
+    line-height: 1.5;
+    font-variation-settings: "wdth" 100;
+  }
+
+  ::selection {
+    background: var(--color-signal);
+    color: var(--color-ink);
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-signal);
+    outline-offset: 2px;
+  }
+
+  /* Numbers line up in every table column. */
+  table,
+  .tabular {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+@layer components {
+  /* Mono label used for metadata, column heads and coordinates. */
+  .label {
+    @apply font-mono text-[11px] uppercase text-muted;
+    letter-spacing: 0.1em;
+  }
+
+  /* Heavy condensed display used only for page titles and big figures. */
+  .display {
+    @apply font-sans font-extrabold uppercase leading-[0.92];
+    font-variation-settings: "wdth" 72;
+    letter-spacing: -0.01em;
+  }
+
+  .rule {
+    @apply border-ink;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0ms !important;
+    animation-duration: 0ms !important;
+  }
+}

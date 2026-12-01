@@ -1,0 +1,65 @@
+package config
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"strconv"
+	"strings"
+	"time"
+)
+
+type Config struct {
+	Env            string
+	Port           int
+	DatabaseURL    string
+	JWTSecret      string
+	TokenTTL       time.Duration
+	AllowedOrigins []string
+}
+
+func (c Config) IsProduction() bool { return c.Env == "production" }
+
+// Load reads configuration from environment variables. Defaults are only
+// meant for local development; production must set every secret explicitly.
+func Load() (Config, error) {
+	cfg := Config{
+		Env:            getenv("APP_ENV", "development"),
+		DatabaseURL:    getenv("DATABASE_URL", "postgres://lastro:lastro@localhost:5432/lastro?sslmode=disable"),
+		JWTSecret:      getenv("JWT_SECRET", "dev-only-change-me-dev-only-change-me"),
+		AllowedOrigins: splitList(getenv("CORS_ORIGINS", "http://localhost:5173")),
+	}
+
+	var err error
+	if cfg.Port, err = strconv.Atoi(getenv("PORT", "8080")); err != nil {
+		return cfg, fmt.Errorf("PORT: %w", err)
+	}
+	if cfg.TokenTTL, err = time.ParseDuration(getenv("TOKEN_TTL", "8h")); err != nil {
+		return cfg, fmt.Errorf("TOKEN_TTL: %w", err)
+	}
+
+	if cfg.IsProduction() && strings.HasPrefix(cfg.JWTSecret, "dev-only") {
+		return cfg, errors.New("JWT_SECRET precisa ser definido em produção")
+	}
+	if len(cfg.JWTSecret) < 32 {
+		return cfg, errors.New("JWT_SECRET precisa de ao menos 32 caracteres")
+	}
+	return cfg, nil
+}
+
+func getenv(key, fallback string) string {
+	if v, ok := os.LookupEnv(key); ok && v != "" {
+		return v
+	}
+	return fallback
+}
+
+func splitList(s string) []string {
+	var out []string
+	for _, part := range strings.Split(s, ",") {
+		if p := strings.TrimSpace(part); p != "" {
+			out = append(out, p)
+		}
+	}
+	return out
+}
