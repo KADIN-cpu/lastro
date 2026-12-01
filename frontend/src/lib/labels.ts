@@ -1,9 +1,15 @@
-import type { MovementType, OrderStatus, Role } from "@/types";
+import type { AuthProvider, MovementType, OrderStatus, Role } from "@/types";
 
 export const roleLabel: Record<Role, string> = {
   operator: "Estoquista",
   manager: "Gestor",
   admin: "Administrador",
+};
+
+export const providerLabel: Record<AuthProvider, string> = {
+  local: "Senha",
+  ldap: "AD",
+  entra: "Microsoft",
 };
 
 export const movementLabel: Record<MovementType, string> = {

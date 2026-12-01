@@ -13,6 +13,8 @@ var (
 	ErrInvalidTransition  = errors.New("mudança de status não permitida")
 	ErrInvalidCredentials = errors.New("e-mail ou senha inválidos")
 	ErrForbidden          = errors.New("permissão insuficiente")
+	ErrPendingApproval    = errors.New("seu acesso aguarda aprovação do responsável")
+	ErrAccessDenied       = errors.New("acesso não autorizado; fale com o responsável pelo sistema")
 )
 
 // ValidationError carries field-level messages so the client can show them

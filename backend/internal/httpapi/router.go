@@ -4,6 +4,7 @@ package httpapi
 import (
 	"context"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -23,6 +24,10 @@ type Store interface {
 	ListUsers(ctx context.Context) ([]domain.User, error)
 	CreateUser(ctx context.Context, actorID *int64, in domain.UserInput, hash string) (domain.User, error)
 	UpdateUser(ctx context.Context, actorID, id int64, p domain.UserPatch) (domain.User, error)
+	RegisterUser(ctx context.Context, in domain.RegisterInput, hash string) (domain.User, error)
+	FindOrRequestExternal(ctx context.Context, id domain.ExternalIdentity) (domain.User, error)
+	ListAccessRequests(ctx context.Context) ([]domain.User, error)
+	ReviewAccess(ctx context.Context, actorID, id int64, in domain.ReviewInput) (domain.User, error)
 
 	ListProducts(ctx context.Context, f domain.ProductFilter) ([]domain.Product, int, error)
 	AllProducts(ctx context.Context, f domain.ProductFilter) ([]domain.Product, error)
@@ -50,17 +55,33 @@ type Store interface {
 }
 
 type API struct {
-	store  Store
-	tokens *auth.Tokens
+	store     Store
+	tokens    *auth.Tokens
+	directory auth.Directory // nil when AD/LDAP is not configured
+	entra     *auth.Entra    // nil when Entra ID is not configured
+	appURL    string
+	ldapLabel string
 }
 
 type Options struct {
 	AllowedOrigins []string
 	LoginLimit     int // attempts per minute per IP; 0 uses the default
+
+	Directory auth.Directory
+	LDAPLabel string // shown on the login screen, e.g. "EMPRESA"
+	Entra     *auth.Entra
+	AppURL    string // where the browser lands after Microsoft sign-in
 }
 
 func New(store Store, tokens *auth.Tokens, opts Options) http.Handler {
-	api := &API{store: store, tokens: tokens}
+	api := &API{
+		store:     store,
+		tokens:    tokens,
+		directory: opts.Directory,
+		entra:     opts.Entra,
+		appURL:    strings.TrimRight(opts.AppURL, "/"),
+		ldapLabel: opts.LDAPLabel,
+	}
 	if opts.LoginLimit == 0 {
 		opts.LoginLimit = 10
 	}
@@ -77,7 +98,12 @@ func New(store Store, tokens *auth.Tokens, opts Options) http.Handler {
 	r.Get("/readyz", api.ready)
 
 	r.Route("/api/v1", func(r chi.Router) {
+		r.Get("/auth/providers", api.providers)
 		r.With(loginLimiter.middleware).Post("/auth/login", api.login)
+		r.With(loginLimiter.middleware).Post("/auth/ldap", api.loginLDAP)
+		r.With(loginLimiter.middleware).Post("/auth/register", api.register)
+		r.Get("/auth/entra/login", api.entraLogin)
+		r.Get("/auth/entra/callback", api.entraCallback)
 
 		r.Group(func(r chi.Router) {
 			r.Use(authenticate(tokens))
@@ -114,6 +140,12 @@ func New(store Store, tokens *auth.Tokens, opts Options) http.Handler {
 			})
 
 			r.With(requireRole(domain.RoleManager)).Get("/audit", api.listAudit)
+
+			r.Route("/access-requests", func(r chi.Router) {
+				r.Use(requireRole(domain.RoleManager))
+				r.Get("/", api.listAccessRequests)
+				r.Post("/{id}/review", api.reviewAccess)
+			})
 
 			r.Route("/users", func(r chi.Router) {
 				r.Use(requireRole(domain.RoleAdmin))

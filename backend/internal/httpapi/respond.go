@@ -71,6 +71,10 @@ func fail(w http.ResponseWriter, r *http.Request, err error) {
 		writeError(w, http.StatusConflict, "business_rule", err.Error())
 	case errors.Is(err, domain.ErrForbidden):
 		writeError(w, http.StatusForbidden, "forbidden", err.Error())
+	case errors.Is(err, domain.ErrPendingApproval):
+		writeError(w, http.StatusForbidden, "pending_approval", err.Error())
+	case errors.Is(err, domain.ErrAccessDenied):
+		writeError(w, http.StatusForbidden, "access_denied", err.Error())
 	case errors.Is(err, domain.ErrInvalidCredentials):
 		writeError(w, http.StatusUnauthorized, "invalid_credentials", err.Error())
 	default:

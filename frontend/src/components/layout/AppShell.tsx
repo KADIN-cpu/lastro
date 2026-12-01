@@ -1,6 +1,7 @@
 import { clsx } from "clsx";
 import { useState } from "react";
 import { NavLink, Outlet, useLocation } from "react-router";
+import { useAccessRequests } from "@/features/admin/api";
 import { useAuth } from "@/features/auth/useAuth";
 import { atLeast, roleLabel } from "@/lib/labels";
 import type { Role } from "@/types";
@@ -30,6 +31,7 @@ const nav: { group: string; items: NavItem[] }[] = [
   {
     group: "Controle",
     items: [
+      { to: "/acessos", label: "Solicitações", min: "manager" },
       { to: "/auditoria", label: "Auditoria", min: "manager" },
       { to: "/usuarios", label: "Usuários", min: "admin" },
     ],
@@ -40,6 +42,8 @@ export function AppShell() {
   const { user, logout } = useAuth();
   const [menuOpen, setMenuOpen] = useState(false);
   const location = useLocation();
+  const { data: pending } = useAccessRequests(atLeast(user?.role, "manager"));
+  const badges: Record<string, number> = { "/acessos": pending?.length ?? 0 };
   let counter = 0;
 
   return (
@@ -108,6 +112,14 @@ export function AppShell() {
                             <>
                               <span className={clsx("font-mono text-[11px]", isActive ? "text-signal" : "text-muted")}>{n}</span>
                               {item.label}
+                              {badges[item.to] ? (
+                                <span
+                                  aria-label={`${badges[item.to]} pendentes`}
+                                  className="ml-auto bg-signal px-1.5 font-mono text-[11px] font-semibold text-ink"
+                                >
+                                  {badges[item.to]}
+                                </span>
+                              ) : null}
                             </>
                           )}
                         </NavLink>

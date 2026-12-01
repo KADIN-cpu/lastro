@@ -49,10 +49,8 @@ func run() error {
 	}
 
 	srv := &http.Server{
-		Addr: fmt.Sprintf(":%d", cfg.Port),
-		Handler: httpapi.New(store, auth.NewTokens(cfg.JWTSecret, cfg.TokenTTL), httpapi.Options{
-			AllowedOrigins: cfg.AllowedOrigins,
-		}),
+		Addr:              fmt.Sprintf(":%d", cfg.Port),
+		Handler:           httpapi.New(store, auth.NewTokens(cfg.JWTSecret, cfg.TokenTTL), apiOptions(cfg)),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,
 		WriteTimeout:      30 * time.Second,
@@ -77,6 +75,35 @@ func run() error {
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	return srv.Shutdown(shutdownCtx)
+}
+
+// apiOptions turns on AD and Microsoft sign-in only when configured.
+func apiOptions(cfg config.Config) httpapi.Options {
+	opts := httpapi.Options{AllowedOrigins: cfg.AllowedOrigins, AppURL: cfg.AppURL}
+	if cfg.LDAP.URL != "" {
+		opts.Directory = auth.NewLDAPDirectory(auth.LDAPConfig{
+			URL:          cfg.LDAP.URL,
+			BindDN:       cfg.LDAP.BindDN,
+			BindPassword: cfg.LDAP.BindPassword,
+			BaseDN:       cfg.LDAP.BaseDN,
+			UserFilter:   cfg.LDAP.UserFilter,
+			UserBind:     cfg.LDAP.UserBind,
+			EmailDomain:  cfg.LDAP.EmailDomain,
+		})
+		opts.LDAPLabel = cfg.LDAP.Label
+		slog.Info("ldap sign-in enabled", "url", cfg.LDAP.URL)
+	}
+	entra := auth.EntraConfig{
+		TenantID:     cfg.Entra.TenantID,
+		ClientID:     cfg.Entra.ClientID,
+		ClientSecret: cfg.Entra.ClientSecret,
+		RedirectURL:  cfg.Entra.RedirectURL,
+	}
+	if entra.Enabled() {
+		opts.Entra = auth.NewEntra(entra, cfg.JWTSecret)
+		slog.Info("microsoft entra sign-in enabled", "tenant", entra.TenantID)
+	}
+	return opts
 }
 
 func setupLogger(cfg config.Config) {

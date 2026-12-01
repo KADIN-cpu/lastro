@@ -7,6 +7,8 @@ interface AuthState {
   user: User | null;
   status: "checking" | "authenticated" | "anonymous";
   login: (email: string, password: string) => Promise<void>;
+  loginWithDirectory: (username: string, password: string) => Promise<void>;
+  acceptToken: (token: string) => Promise<void>;
   logout: () => void;
 }
 
@@ -51,13 +53,40 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   }, [logout]);
 
-  const login = useCallback(async (email: string, password: string) => {
-    const res = await api.post<LoginResponse>("/auth/login", { email, password });
+  const start = useCallback((res: LoginResponse) => {
     session.set(res.token);
     setUser(res.user);
     setStatus("authenticated");
   }, []);
 
-  const value = useMemo(() => ({ user, status, login, logout }), [user, status, login, logout]);
+  const login = useCallback(
+    async (email: string, password: string) =>
+      start(await api.post<LoginResponse>("/auth/login", { email, password })),
+    [start],
+  );
+
+  const loginWithDirectory = useCallback(
+    async (username: string, password: string) =>
+      start(await api.post<LoginResponse>("/auth/ldap", { username, password })),
+    [start],
+  );
+
+  // Microsoft sign-in ends on /login/sso with the token in the URL fragment.
+  const acceptToken = useCallback(async (token: string) => {
+    session.set(token);
+    try {
+      const me = await api.get<User>("/auth/me");
+      setUser(me);
+      setStatus("authenticated");
+    } catch (err) {
+      session.clear();
+      throw err;
+    }
+  }, []);
+
+  const value = useMemo(
+    () => ({ user, status, login, loginWithDirectory, acceptToken, logout }),
+    [user, status, login, loginWithDirectory, acceptToken, logout],
+  );
   return <AuthContext value={value}>{children}</AuthContext>;
 }

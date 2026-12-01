@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { requestAccessSchema } from "./auth/schema";
 import { movementSchema } from "./movements/schema";
 import { orderSchema } from "./orders/schema";
 import { productSchema } from "./products/schema";
@@ -60,5 +61,23 @@ describe("orderSchema", () => {
     });
     expect(res.success).toBe(false);
     expect(res.error?.issues[0]?.path).toEqual(["items", 1, "product_id"]);
+  });
+});
+
+describe("requestAccessSchema", () => {
+  const base = { name: "Bruno Azevedo", email: " Bruno@Lastro.dev ", password: "segura123", confirm: "segura123", note: "" };
+
+  it("normaliza o e-mail", () => {
+    expect(requestAccessSchema.parse(base).email).toBe("bruno@lastro.dev");
+  });
+
+  it("acusa senhas diferentes no campo de confirmação", () => {
+    const res = requestAccessSchema.safeParse({ ...base, confirm: "outra123" });
+    expect(res.success).toBe(false);
+    expect(res.error?.issues[0]?.path).toEqual(["confirm"]);
+  });
+
+  it("exige 8 caracteres", () => {
+    expect(requestAccessSchema.safeParse({ ...base, password: "curta", confirm: "curta" }).success).toBe(false);
   });
 });

@@ -11,7 +11,7 @@ import { Tag } from "@/components/ui/Tag";
 import { useAuth } from "@/features/auth/useAuth";
 import { applyServerErrors } from "@/lib/forms";
 import { formatDate } from "@/lib/format";
-import { roleLabel } from "@/lib/labels";
+import { providerLabel, roleLabel } from "@/lib/labels";
 import type { Role } from "@/types";
 import { useCreateUser, useUpdateUser, useUsers } from "./api";
 
@@ -34,7 +34,7 @@ export function UsersPage() {
   return (
     <>
       <PageHeader
-        index="07"
+        index="08"
         section="Controle"
         title="Usuários"
         description="Estoquista lança movimentações e pedidos. Gestor também aprova compras e mantém cadastros. Administrador gerencia acessos."
@@ -49,6 +49,7 @@ export function UsersPage() {
               <tr>
                 <Th>Nome</Th>
                 <Th className="hidden md:table-cell">E-mail</Th>
+                <Th className="hidden sm:table-cell">Login</Th>
                 <Th>Perfil</Th>
                 <Th className="hidden lg:table-cell">Desde</Th>
                 <Th align="right">Acesso</Th>
@@ -56,7 +57,7 @@ export function UsersPage() {
             </thead>
             <tbody>
               {isPending || !data ? (
-                <SkeletonRows cols={5} rows={3} />
+                <SkeletonRows cols={6} rows={3} />
               ) : (
                 data.map((u) => {
                   const self = u.id === me?.id;
@@ -64,8 +65,12 @@ export function UsersPage() {
                     <tr key={u.id} className={u.active ? undefined : "text-muted"}>
                       <Td className="font-medium">
                         {u.name} {self ? <Tag className="ml-2">Você</Tag> : null}
+                        {u.status === "rejected" ? <Tag tone="muted" className="ml-2">Recusado</Tag> : null}
                       </Td>
                       <Td mono className="hidden md:table-cell">{u.email}</Td>
+                      <Td className="hidden sm:table-cell">
+                        <Tag tone={u.provider === "local" ? "outline" : "ink"}>{providerLabel[u.provider]}</Tag>
+                      </Td>
                       <Td>
                         <label className="sr-only" htmlFor={`role-${u.id}`}>Perfil de {u.name}</label>
                         <select
@@ -82,7 +87,7 @@ export function UsersPage() {
                       </Td>
                       <Td mono className="hidden text-muted lg:table-cell">{formatDate(u.created_at)}</Td>
                       <Td align="right">
-                        {self ? (
+                        {self || u.status === "rejected" ? (
                           <span className="label">—</span>
                         ) : (
                           <Button

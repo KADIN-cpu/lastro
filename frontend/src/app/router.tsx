@@ -1,9 +1,12 @@
 import { createBrowserRouter, Link } from "react-router";
 import { AppShell } from "@/components/layout/AppShell";
+import { AccessRequestsPage } from "@/features/admin/AccessRequestsPage";
 import { AuditPage } from "@/features/admin/AuditPage";
 import { UsersPage } from "@/features/admin/UsersPage";
 import { LoginPage } from "@/features/auth/LoginPage";
+import { RequestAccessPage } from "@/features/auth/RequestAccessPage";
 import { RequireAuth } from "@/features/auth/RequireAuth";
+import { SsoCallbackPage } from "@/features/auth/SsoCallbackPage";
 import { DashboardPage } from "@/features/dashboard/DashboardPage";
 import { MovementsPage } from "@/features/movements/MovementsPage";
 import { OrderDetailPage } from "@/features/orders/OrderDetailPage";
@@ -28,6 +31,8 @@ function NotFound() {
 
 export const router = createBrowserRouter([
   { path: "/login", element: <LoginPage /> },
+  { path: "/login/sso", element: <SsoCallbackPage /> },
+  { path: "/solicitar-acesso", element: <RequestAccessPage /> },
   {
     element: (
       <RequireAuth>
@@ -44,6 +49,14 @@ export const router = createBrowserRouter([
       { path: "pedidos/:id", element: <OrderDetailPage /> },
       { path: "pedidos/:id/editar", element: <OrderFormPage /> },
       { path: "fornecedores", element: <SuppliersPage /> },
+      {
+        path: "acessos",
+        element: (
+          <RequireAuth role="manager">
+            <AccessRequestsPage />
+          </RequireAuth>
+        ),
+      },
       {
         path: "auditoria",
         element: (

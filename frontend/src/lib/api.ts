@@ -62,7 +62,8 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
     body: body === undefined ? undefined : JSON.stringify(body),
   });
 
-  if (res.status === 401 && !path.startsWith("/auth/login")) {
+  // A failed sign-in also answers 401; only an expired session should log out.
+  if (res.status === 401 && !/^\/auth\/(login|ldap|register)/.test(path)) {
     session.clear();
     onUnauthorized();
   }

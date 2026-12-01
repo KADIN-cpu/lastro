@@ -18,9 +18,48 @@ import (
 type fakeStore struct {
 	Store
 	users    map[string]domain.User
+	external map[string]domain.User
+	reviewed []domain.ReviewInput
 	created  []domain.ProductInput
 	movement domain.MovementInput
 	moveErr  error
+}
+
+func (f *fakeStore) RegisterUser(_ context.Context, in domain.RegisterInput, hash string) (domain.User, error) {
+	if _, ok := f.users[in.Email]; ok {
+		return domain.User{}, domain.ErrConflict
+	}
+	u := domain.User{ID: 50, Name: in.Name, Email: in.Email, Status: domain.StatusPending, Provider: domain.ProviderLocal, PasswordHash: hash}
+	f.users[in.Email] = u
+	return u, nil
+}
+
+func (f *fakeStore) FindOrRequestExternal(_ context.Context, id domain.ExternalIdentity) (domain.User, error) {
+	if u, ok := f.external[id.ExternalID]; ok {
+		return u, nil
+	}
+	u := domain.User{ID: 60, Name: id.Name, Email: id.Email, Role: domain.RoleOperator, Active: true,
+		Status: domain.StatusPending, Provider: id.Provider, ExternalID: id.ExternalID}
+	f.external[id.ExternalID] = u
+	return u, nil
+}
+
+func (f *fakeStore) ReviewAccess(_ context.Context, _, id int64, in domain.ReviewInput) (domain.User, error) {
+	f.reviewed = append(f.reviewed, in)
+	return domain.User{ID: id, Status: domain.StatusActive, Role: in.Role}, nil
+}
+
+// fakeDirectory accepts one AD account.
+type fakeDirectory struct{}
+
+func (fakeDirectory) Authenticate(_ context.Context, username, password string) (domain.ExternalIdentity, error) {
+	if username == "ana.souza" && password == "Lastro@2026" {
+		return domain.ExternalIdentity{Provider: domain.ProviderLDAP, ExternalID: "uid:ana.souza", Name: "Ana Souza", Email: "ana.souza@lastro.dev"}, nil
+	}
+	if username == "fora.do.ar" {
+		return domain.ExternalIdentity{}, auth.ErrDirectoryUnavailable
+	}
+	return domain.ExternalIdentity{}, domain.ErrInvalidCredentials
 }
 
 func (f *fakeStore) UserByEmail(_ context.Context, email string) (domain.User, error) {
@@ -47,12 +86,23 @@ func newTestAPI(t *testing.T) (*fakeStore, *auth.Tokens, http.Handler) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	store := &fakeStore{users: map[string]domain.User{
-		"gestor@lastro.dev":  {ID: 2, Name: "Gestor", Email: "gestor@lastro.dev", Role: domain.RoleManager, Active: true, PasswordHash: hash},
-		"inativo@lastro.dev": {ID: 3, Name: "Ex", Email: "inativo@lastro.dev", Role: domain.RoleAdmin, Active: false, PasswordHash: hash},
-	}}
+	active := domain.StatusActive
+	store := &fakeStore{
+		users: map[string]domain.User{
+			"gestor@lastro.dev":   {ID: 2, Name: "Gestor", Email: "gestor@lastro.dev", Role: domain.RoleManager, Active: true, Status: active, PasswordHash: hash},
+			"inativo@lastro.dev":  {ID: 3, Name: "Ex", Email: "inativo@lastro.dev", Role: domain.RoleAdmin, Active: false, Status: active, PasswordHash: hash},
+			"pendente@lastro.dev": {ID: 4, Name: "Novo", Email: "pendente@lastro.dev", Role: domain.RoleOperator, Active: true, Status: domain.StatusPending, PasswordHash: hash},
+			"recusado@lastro.dev": {ID: 5, Name: "Não", Email: "recusado@lastro.dev", Role: domain.RoleOperator, Active: true, Status: domain.StatusRejected, PasswordHash: hash},
+		},
+		external: map[string]domain.User{},
+	}
 	tokens := auth.NewTokens("test-secret-test-secret-test-secret", time.Hour)
-	return store, tokens, New(store, tokens, Options{AllowedOrigins: []string{"http://localhost:5173"}, LoginLimit: 3})
+	return store, tokens, New(store, tokens, Options{
+		AllowedOrigins: []string{"http://localhost:5173"},
+		LoginLimit:     20,
+		Directory:      fakeDirectory{},
+		LDAPLabel:      "LASTRO",
+	})
 }
 
 func do(t *testing.T, h http.Handler, method, path, token, body string) *httptest.ResponseRecorder {
@@ -86,7 +136,10 @@ func TestLogin(t *testing.T) {
 	}{
 		{"credenciais corretas", `{"email":" Gestor@Lastro.dev ","password":"senha-segura"}`, http.StatusOK},
 		{"senha errada", `{"email":"gestor@lastro.dev","password":"x"}`, http.StatusUnauthorized},
-		{"usuário inativo", `{"email":"inativo@lastro.dev","password":"senha-segura"}`, http.StatusUnauthorized},
+		{"usuário bloqueado", `{"email":"inativo@lastro.dev","password":"senha-segura"}`, http.StatusForbidden},
+		{"aguardando aprovação", `{"email":"pendente@lastro.dev","password":"senha-segura"}`, http.StatusForbidden},
+		{"acesso recusado", `{"email":"recusado@lastro.dev","password":"senha-segura"}`, http.StatusForbidden},
+		{"pendente com senha errada não revela status", `{"email":"pendente@lastro.dev","password":"x"}`, http.StatusUnauthorized},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -110,11 +163,11 @@ func TestLogin(t *testing.T) {
 func TestLoginRateLimit(t *testing.T) {
 	_, _, h := newTestAPI(t)
 	var last int
-	for i := 0; i < 4; i++ {
+	for i := 0; i < 21; i++ {
 		last = do(t, h, http.MethodPost, "/api/v1/auth/login", "", `{"email":"a@b.c","password":"x"}`).Code
 	}
 	if last != http.StatusTooManyRequests {
-		t.Fatalf("4ª tentativa deveria ser bloqueada, got %d", last)
+		t.Fatalf("21ª tentativa deveria ser bloqueada, got %d", last)
 	}
 }
 
@@ -193,5 +246,92 @@ func TestCentsBR(t *testing.T) {
 		if got := centsBR(in); got != want {
 			t.Errorf("centsBR(%d) = %q, want %q", in, got, want)
 		}
+	}
+}
+
+func TestRegisterCreatesPendingRequest(t *testing.T) {
+	store, _, h := newTestAPI(t)
+	rec := do(t, h, http.MethodPost, "/api/v1/auth/register", "",
+		`{"name":"Bruno Azevedo","email":"Bruno@Lastro.dev","password":"segura123","note":"Almoxarifado filial 2"}`)
+	if rec.Code != http.StatusAccepted {
+		t.Fatalf("status = %d (%s)", rec.Code, rec.Body)
+	}
+	if u := store.users["bruno@lastro.dev"]; u.Status != domain.StatusPending {
+		t.Fatalf("cadastro deveria ficar pendente: %+v", u)
+	}
+	// The new account cannot sign in yet.
+	rec = do(t, h, http.MethodPost, "/api/v1/auth/login", "", `{"email":"bruno@lastro.dev","password":"segura123"}`)
+	if rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "pending_approval") {
+		t.Fatalf("login antes da aprovação: %d %s", rec.Code, rec.Body)
+	}
+	// Duplicate e-mail is reported on the field.
+	rec = do(t, h, http.MethodPost, "/api/v1/auth/register", "",
+		`{"name":"Outro","email":"gestor@lastro.dev","password":"segura123"}`)
+	if rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), `"email"`) {
+		t.Fatalf("e-mail duplicado: %d %s", rec.Code, rec.Body)
+	}
+}
+
+func TestLDAPLogin(t *testing.T) {
+	store, _, h := newTestAPI(t)
+
+	rec := do(t, h, http.MethodPost, "/api/v1/auth/ldap", "", `{"username":"ana.souza","password":"errada"}`)
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("senha errada: %d", rec.Code)
+	}
+
+	rec = do(t, h, http.MethodPost, "/api/v1/auth/ldap", "", `{"username":"ana.souza","password":"Lastro@2026"}`)
+	if rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "pending_approval") {
+		t.Fatalf("primeiro acesso deveria virar solicitação: %d %s", rec.Code, rec.Body)
+	}
+
+	approved := store.external["uid:ana.souza"]
+	approved.Status = domain.StatusActive
+	store.external["uid:ana.souza"] = approved
+	rec = do(t, h, http.MethodPost, "/api/v1/auth/ldap", "", `{"username":"ana.souza","password":"Lastro@2026"}`)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"token"`) {
+		t.Fatalf("depois de aprovado deveria entrar: %d %s", rec.Code, rec.Body)
+	}
+
+	rec = do(t, h, http.MethodPost, "/api/v1/auth/ldap", "", `{"username":"fora.do.ar","password":"x"}`)
+	if rec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("AD fora do ar: %d", rec.Code)
+	}
+}
+
+func TestReviewAccessPermissions(t *testing.T) {
+	store, tokens, h := newTestAPI(t)
+	path := "/api/v1/access-requests/4/review"
+
+	if rec := do(t, h, http.MethodPost, path, tokenFor(t, tokens, domain.RoleOperator), `{"approve":true,"role":"operator"}`); rec.Code != http.StatusForbidden {
+		t.Fatalf("estoquista aprovando: %d", rec.Code)
+	}
+	if rec := do(t, h, http.MethodPost, path, tokenFor(t, tokens, domain.RoleManager), `{"approve":true,"role":"admin"}`); rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("gestor concedendo admin: %d", rec.Code)
+	}
+	if rec := do(t, h, http.MethodPost, path, tokenFor(t, tokens, domain.RoleManager), `{"approve":true}`); rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("aprovar sem perfil: %d", rec.Code)
+	}
+	if rec := do(t, h, http.MethodPost, path, tokenFor(t, tokens, domain.RoleManager), `{"approve":true,"role":"manager"}`); rec.Code != http.StatusOK {
+		t.Fatalf("gestor aprovando: %d %s", rec.Code, rec.Body)
+	}
+	if rec := do(t, h, http.MethodPost, path, tokenFor(t, tokens, domain.RoleAdmin), `{"approve":true,"role":"admin"}`); rec.Code != http.StatusOK {
+		t.Fatalf("admin concedendo admin: %d", rec.Code)
+	}
+	if len(store.reviewed) != 2 {
+		t.Fatalf("esperava 2 decisões gravadas, got %d", len(store.reviewed))
+	}
+}
+
+func TestProviders(t *testing.T) {
+	_, _, h := newTestAPI(t)
+	rec := do(t, h, http.MethodGet, "/api/v1/auth/providers", "", "")
+	body := rec.Body.String()
+	if rec.Code != http.StatusOK || !strings.Contains(body, `"ldap":{"enabled":true,"label":"LASTRO"}`) ||
+		!strings.Contains(body, `"entra":{"enabled":false}`) {
+		t.Fatalf("providers: %d %s", rec.Code, body)
+	}
+	if rec := do(t, h, http.MethodGet, "/api/v1/auth/entra/login", "", ""); rec.Code != http.StatusNotFound {
+		t.Fatalf("entra não configurado deveria dar 404, got %d", rec.Code)
 	}
 }

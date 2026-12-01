@@ -43,7 +43,7 @@ export function AuditPage() {
   return (
     <>
       <PageHeader
-        index="06"
+        index="07"
         section="Controle"
         title="Auditoria"
         description="Quem fez o quê e quando. Os registros são gravados na mesma transação da alteração e não podem ser editados."

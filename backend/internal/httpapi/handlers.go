@@ -45,8 +45,13 @@ func (a *API) login(w http.ResponseWriter, r *http.Request) {
 		fail(w, r, err)
 		return
 	}
-	if !user.Active || !auth.CheckPassword(user.PasswordHash, req.Password) {
+	// Check the password before revealing anything about the account state.
+	if user.PasswordHash == "" || !auth.CheckPassword(user.PasswordHash, req.Password) {
 		fail(w, r, domain.ErrInvalidCredentials)
+		return
+	}
+	if err := user.CanSignIn(); err != nil {
+		fail(w, r, err)
 		return
 	}
 	token, exp, err := a.tokens.Issue(user)

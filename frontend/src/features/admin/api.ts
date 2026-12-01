@@ -43,3 +43,26 @@ export function useUpdateUser() {
     onSuccess: () => qc.invalidateQueries({ queryKey: ["users"] }),
   });
 }
+
+export function useAccessRequests(enabled = true) {
+  return useQuery({
+    queryKey: ["access-requests"],
+    queryFn: () => api.get<{ data: User[] }>("/access-requests"),
+    select: (res) => res.data,
+    refetchInterval: 60_000,
+    enabled,
+  });
+}
+
+export function useReviewAccess() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, ...body }: { id: number; approve: boolean; role?: Role }) =>
+      api.post<User>(`/access-requests/${id}/review`, body),
+    onSuccess: () =>
+      Promise.all([
+        qc.invalidateQueries({ queryKey: ["access-requests"] }),
+        qc.invalidateQueries({ queryKey: ["users"] }),
+      ]),
+  });
+}

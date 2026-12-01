@@ -164,7 +164,28 @@ func run() error {
 			}
 		}
 	}
-	_ = admin
+	// Access requests: one AD user already approved, one waiting, and a
+	// self-service request, so the approval queue has something in it.
+	ana, err := store.FindOrRequestExternal(ctx, domain.ExternalIdentity{
+		Provider: domain.ProviderLDAP, ExternalID: "uid:ana.souza", Name: "Ana Souza", Email: "ana.souza@lastro.dev",
+	})
+	if err != nil {
+		return fmt.Errorf("ldap user: %w", err)
+	}
+	if _, err := store.ReviewAccess(ctx, admin, ana.ID, domain.ReviewInput{Approve: true, Role: domain.RoleOperator}); err != nil {
+		return err
+	}
+	if _, err := store.FindOrRequestExternal(ctx, domain.ExternalIdentity{
+		Provider: domain.ProviderLDAP, ExternalID: "uid:carlos.mendes", Name: "Carlos Mendes", Email: "carlos.mendes@lastro.dev",
+	}); err != nil {
+		return fmt.Errorf("ldap request: %w", err)
+	}
+	if _, err := store.RegisterUser(ctx, domain.RegisterInput{
+		Name: "Bruno Azevedo", Email: "bruno.azevedo@lastro.dev",
+		Note: "Novo auxiliar do almoxarifado da filial Campinas", Password: demoPassword,
+	}, hash); err != nil {
+		return fmt.Errorf("access request: %w", err)
+	}
 
 	// Everything above happened "now"; spread it over two weeks so the
 	// dashboard chart and history read like a real operation.
@@ -173,7 +194,8 @@ func run() error {
 	}
 
 	slog.Info("seed complete", "password", demoPassword,
-		"users", "admin@lastro.dev, gestor@lastro.dev, estoque@lastro.dev")
+		"users", "admin@lastro.dev, gestor@lastro.dev, estoque@lastro.dev",
+		"ad_users", "ana.souza (aprovada), carlos.mendes (pendente), bruna.lima (primeiro acesso) / senha Lastro@2026")
 	return nil
 }
 

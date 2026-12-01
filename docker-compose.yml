@@ -17,20 +17,47 @@ services:
       timeout: 3s
       retries: 20
 
+  # Diretório LDAP de demonstração, fazendo o papel do Active Directory.
+  ldap:
+    image: glauth/glauth:v2.3.2
+    volumes:
+      - ./deploy/ldap/config.cfg:/app/config/config.cfg:ro
+    ports:
+      - "3893:3893"
+
   api:
     build: ./backend
     environment:
       APP_ENV: ${APP_ENV:-development}
+      APP_URL: ${APP_URL:-http://localhost:3000}
       DATABASE_URL: postgres://lastro:lastro@db:5432/lastro?sslmode=disable
       JWT_SECRET: ${JWT_SECRET:-dev-only-change-me-dev-only-change-me}
       ADMIN_EMAIL: ${ADMIN_EMAIL:-}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
       CORS_ORIGINS: http://localhost:5173
+      # Active Directory / LDAP (aqui apontando para o diretório de demonstração).
+      # No GLAuth os usuários ficam em ou=users; num AD real use a raiz, ex.: DC=empresa,DC=local
+      LDAP_URL: ${LDAP_URL:-ldap://ldap:3893}
+      LDAP_BIND_DN: ${LDAP_BIND_DN:-cn=svc-lastro,ou=servicos,dc=lastro,dc=dev}
+      LDAP_BIND_PASSWORD: ${LDAP_BIND_PASSWORD:-lastro-ldap-demo}
+      LDAP_BASE_DN: ${LDAP_BASE_DN:-ou=users,dc=lastro,dc=dev}
+      LDAP_USER_FILTER: ${LDAP_USER_FILTER:-(uid=%s)}
+      # Bind direto pelo UPN (usuario@dominio), como num Active Directory
+      LDAP_USER_BIND: ${LDAP_USER_BIND:-%s@lastro.dev}
+      LDAP_EMAIL_DOMAIN: ${LDAP_EMAIL_DOMAIN:-lastro.dev}
+      LDAP_LABEL: ${LDAP_LABEL:-LASTRO}
+      # Microsoft Entra ID: fica desligado até ENTRA_CLIENT_ID ser preenchido no .env
+      ENTRA_TENANT_ID: ${ENTRA_TENANT_ID:-organizations}
+      ENTRA_CLIENT_ID: ${ENTRA_CLIENT_ID:-}
+      ENTRA_CLIENT_SECRET: ${ENTRA_CLIENT_SECRET:-}
+      ENTRA_REDIRECT_URL: ${ENTRA_REDIRECT_URL:-http://localhost:3000/api/v1/auth/entra/callback}
     ports:
       - "8080:8080"
     depends_on:
       db:
         condition: service_healthy
+      ldap:
+        condition: service_started
 
   web:
     build: ./frontend

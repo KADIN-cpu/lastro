@@ -145,6 +145,15 @@ func audit(ctx context.Context, tx pgx.Tx, userID int64, action, entity string, 
 	return err
 }
 
+// auditAnonymous records actions taken before anyone is signed in,
+// such as a public access request.
+func auditAnonymous(ctx context.Context, tx pgx.Tx, action, entity string, entityID int64, detail any) error {
+	_, err := tx.Exec(ctx,
+		`INSERT INTO audit_logs (user_id, action, entity, entity_id, detail) VALUES (NULL, $1, $2, $3, $4)`,
+		action, entity, entityID, detail)
+	return err
+}
+
 // likePattern escapes user input for a case-insensitive prefix/contains search.
 func likePattern(q string) string {
 	r := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)

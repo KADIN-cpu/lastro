@@ -144,3 +144,33 @@ func TestNewPage(t *testing.T) {
 		t.Fatal("offset incorreto")
 	}
 }
+
+func TestCanSignIn(t *testing.T) {
+	tests := []struct {
+		name string
+		user User
+		want error
+	}{
+		{"ativo", User{Status: StatusActive, Active: true}, nil},
+		{"pendente", User{Status: StatusPending, Active: true}, ErrPendingApproval},
+		{"recusado", User{Status: StatusRejected, Active: true}, ErrAccessDenied},
+		{"bloqueado", User{Status: StatusActive, Active: false}, ErrAccessDenied},
+	}
+	for _, tt := range tests {
+		if err := tt.user.CanSignIn(); !errors.Is(err, tt.want) {
+			t.Errorf("%s: got %v, want %v", tt.name, err, tt.want)
+		}
+	}
+}
+
+func TestCanGrant(t *testing.T) {
+	if !CanGrant(RoleManager, RoleOperator) || !CanGrant(RoleManager, RoleManager) {
+		t.Fatal("gestor deveria aprovar estoquista e gestor")
+	}
+	if CanGrant(RoleManager, RoleAdmin) || CanGrant(RoleOperator, RoleOperator) {
+		t.Fatal("só admin concede admin; estoquista não aprova")
+	}
+	if !CanGrant(RoleAdmin, RoleAdmin) {
+		t.Fatal("admin concede admin")
+	}
+}

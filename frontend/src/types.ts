@@ -2,13 +2,27 @@
 
 export type Role = "operator" | "manager" | "admin";
 
+export type UserStatus = "pending" | "active" | "rejected";
+export type AuthProvider = "local" | "ldap" | "entra";
+
 export interface User {
   id: number;
   name: string;
   email: string;
   role: Role;
   active: boolean;
+  status: UserStatus;
+  provider: AuthProvider;
+  access_note: string;
+  reviewed_at: string | null;
   created_at: string;
+}
+
+export interface Providers {
+  password: boolean;
+  registration: boolean;
+  ldap: { enabled: boolean; label: string };
+  entra: { enabled: boolean };
 }
 
 export interface Product {
